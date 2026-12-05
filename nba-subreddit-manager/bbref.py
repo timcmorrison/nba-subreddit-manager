@@ -101,21 +101,21 @@ def get_schedule(team_abbreviation):
     schedule = schedule.iloc[index:index+10]
     # Now create the columns for the schedule table.
     # 1st column: Full date and start time.
-    schedule.iloc[:, 1] = schedule.iloc[:, 1].str[:-6]
-    schedule['Date'] = schedule['Date'].apply(to_ordinal)
-    schedule.iloc[:, 1] = schedule.iloc[:, 1] + '; ' + schedule.iloc[:, 2] + 'm'
+    date = schedule.iloc[:, 1].str[:-6].apply(to_ordinal) + '; ' + \
+        schedule.iloc[:, 2] + 'm'
     # 2nd column: Team (vs. OR @) Opponent.
-    schedule.iloc[:, 5] = schedule.iloc[:, 5].fillna('vs.')
-    schedule.iloc[:, 2] = schedule.iloc[:, 5] + ' ' + schedule.iloc[:, 6]
+    opponent = schedule.iloc[:, 5].fillna('vs.') + ' ' + schedule.iloc[:, 6]
     # 3rd column: Team score - Opponent score -- W/L.
-    schedule.iloc[:, 3] = schedule.iloc[:, 9] + ' - ' + schedule.iloc[:, 10] + \
-        ' ' + '**' + schedule.iloc[:, 7] + '**'
-    schedule = schedule.fillna("")
-    # Columns are prepared - drop the rest and make it Reddit-ready.
-    schedule = schedule.iloc[:, :4]
-    schedule.columns = ['G', 'Date & Time (ET)', 'Opponent', 'Score']
-    schedule = schedule.set_index('G')
-    return schedule
+    score = schedule.iloc[:, 9] + ' - ' + schedule.iloc[:, 10] + \
+        ' **' + schedule.iloc[:, 7] + '**'
+    # Build a new Reddit-ready table from those columns.
+    schedule = pd.DataFrame({
+        'G': schedule.iloc[:, 0],
+        'Date & Time (ET)': date,
+        'Opponent': opponent,
+        'Score': score,
+    }).fillna('')
+    return schedule.set_index('G')
 
 
 def get_year(url):
