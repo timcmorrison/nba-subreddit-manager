@@ -238,7 +238,7 @@ def update_new_roster(widgets, sidebar, team, style):
     if roster is None:
         make_new_roster(widgets, style, table)
     else:
-        roster.mod.update(text=table)
+        update_text_widget(roster, table)
     
 
 def update_new_standings(widgets, sidebar, team, style):
@@ -258,7 +258,22 @@ def update_new_standings(widgets, sidebar, team, style):
     if standings is None:
         make_new_standings(widgets, style, table)
     else:
-        standings.mod.update(text=table)
+        update_text_widget(standings, table)
+
+
+def update_text_widget(widget, text):
+    """Updates a text widget's contents, but only if they changed.
+
+    :param TextArea widget: Existing text widget.
+
+    :param str text: New Markdown contents.
+
+    Reddit returns the text HTML-escaped and may trim whitespace, so compare
+    the unescaped, trimmed versions.
+    """
+
+    if html.unescape(widget.text).strip() != text.strip():
+        widget.mod.update(text=text)
 
 
 def update_new_schedule(widgets, sidebar, calendar, style):
