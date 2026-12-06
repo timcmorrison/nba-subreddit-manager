@@ -125,10 +125,11 @@ def get_schedule(team_abbreviation):
     time_zone, label = TIME_ZONES[team_abbreviation]
     games = [format_game(game, ZoneInfo(time_zone))
              for _, game in schedule.iterrows()]
-    schedule = pd.DataFrame(games, index=schedule.iloc[:, 0],
+    schedule = pd.DataFrame(games,
                             columns=['Date', 'Opponent', f'Result ({label})'])
-    schedule.index.name = 'G'
-    return schedule
+    # Use the date as the first column (no game number), to leave more room
+    # for the other columns in the sidebar.
+    return schedule.set_index('Date')
 
 
 def format_game(game, time_zone):
