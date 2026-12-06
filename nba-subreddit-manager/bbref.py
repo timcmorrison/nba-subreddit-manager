@@ -22,6 +22,10 @@ HEADERS = {
 }
 TIMEOUT = 10
 
+# The schedule shows this many games, starting this many games back.
+GAMES_SHOWN = 10
+PREVIOUS_GAMES = 3
+
 # Basketball-Reference lists start times in Eastern time.
 EASTERN = ZoneInfo('America/New_York')
 # Team abbreviation -> (time zone, label shown in the schedule header).
@@ -119,7 +123,7 @@ def get_schedule(team_abbreviation):
     schedule = schedule.drop(schedule[schedule['G'] == 'G'].index)
     schedule = schedule.reset_index(drop=True)
     index = get_game_index(schedule)
-    schedule = schedule.iloc[index:index+10]
+    schedule = schedule.iloc[index:index + GAMES_SHOWN]
     # Build a Reddit-ready table: Date | Opponent | Result, with start times
     # shown in the team's local time zone.
     time_zone, label = TIME_ZONES[team_abbreviation]
@@ -252,22 +256,22 @@ def get_game_index(schedule):
     
     :param DataFrame schedule: The schedule.
 
-    Generally, we want to show the previous 5 games and their result, as well as
-    the next 5 upcoming games.
-    
-    If at the beginning of the season, (i.e., there aren't 5 previous games)
+    Generally, we want to show the previous 3 games and their results, and
+    the next 7 upcoming games, since upcoming games are what most people
+    check the sidebar for.
+
+    If at the beginning of the season, (i.e., there aren't 3 previous games)
     display the first 10 games.
-    
-    If at the end of the season, (i.e., there aren't 5 upcoming games) display
+
+    If at the end of the season, (i.e., there aren't 7 upcoming games) display
     the last 10 games.
     """
 
-    nan_values = schedule[schedule['Tm'].isna()]
-    if nan_values.empty:
-        return 72
-    index = nan_values.index[0] - 5
-    if index <= 0:
-        return 0
-    if index >= 72:
-        return 72
-    return index
+    # Don't assume 82 games: early in the season Basketball-Reference lists
+    # only 80, because two NBA Cup games aren't scheduled yet.
+    last_start = max(len(schedule) - GAMES_SHOWN, 0)
+    unplayed = schedule[schedule['Tm'].isna()]
+    if unplayed.empty:
+        return last_start
+    index = unplayed.index[0] - PREVIOUS_GAMES
+    return min(max(index, 0), last_start)
