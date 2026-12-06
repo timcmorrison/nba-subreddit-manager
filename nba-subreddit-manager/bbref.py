@@ -34,7 +34,7 @@ def get_roster(team_abbreviation):
     # in sidebar.
     roster = roster.iloc[:, :3]
     roster['No.'] = roster['No.'].fillna('')
-    roster['No.'] = roster['No.'].astype(str).replace('\.0', '', regex=True)
+    roster['No.'] = roster['No.'].astype(str).replace(r'\.0$', '', regex=True)
     roster = roster.set_index('No.')
     return roster
 
