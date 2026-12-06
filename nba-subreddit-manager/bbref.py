@@ -53,6 +53,9 @@ def get_roster(team_abbreviation):
     roster = roster.iloc[:, :3]
     roster['No.'] = roster['No.'].fillna('')
     roster['No.'] = roster['No.'].astype(str).replace(r'\.0$', '', regex=True)
+    # Basketball-Reference marks two-way contracts as "(TW)".
+    roster['Player'] = roster['Player'].str.replace('(TW)', '(2-Way)',
+                                                    regex=False)
     roster = roster.set_index('No.')
     return roster
 
