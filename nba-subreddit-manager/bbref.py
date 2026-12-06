@@ -4,6 +4,7 @@ import io
 import re
 import sys
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -20,6 +21,23 @@ HEADERS = {
                    '(+https://github.com/timcmorrison/nba-subreddit-manager)')
 }
 TIMEOUT = 10
+
+# Basketball-Reference lists start times in Eastern time.
+EASTERN = ZoneInfo('America/New_York')
+# Team abbreviation -> (time zone, label shown in the schedule header).
+TIME_ZONES = {
+    **dict.fromkeys(['ATL', 'BOS', 'BRK', 'CHO', 'CLE', 'DET', 'IND', 'MIA',
+                     'NYK', 'ORL', 'PHI', 'TOR', 'WAS'],
+                    ('America/New_York', 'ET')),
+    **dict.fromkeys(['CHI', 'DAL', 'HOU', 'MEM', 'MIL', 'MIN', 'NOP', 'OKC',
+                     'SAS'],
+                    ('America/Chicago', 'CT')),
+    **dict.fromkeys(['DEN', 'UTA'], ('America/Denver', 'MT')),
+    # Arizona doesn't observe daylight saving time.
+    'PHO': ('America/Phoenix', 'MT'),
+    **dict.fromkeys(['GSW', 'LAC', 'LAL', 'POR', 'SAC'],
+                    ('America/Los_Angeles', 'PT')),
+}
 
 
 def get_roster(team_abbreviation):
@@ -98,23 +116,48 @@ def get_schedule(team_abbreviation):
     schedule = schedule.reset_index(drop=True)
     index = get_game_index(schedule)
     schedule = schedule.iloc[index:index+10]
-    # Now create the columns for the schedule table.
-    # 1st column: Full date and start time.
-    date = schedule.iloc[:, 1].str[:-6].apply(to_ordinal) + '; ' + \
-        schedule.iloc[:, 2] + 'm'
-    # 2nd column: Team (vs. OR @) Opponent.
-    opponent = schedule.iloc[:, 5].fillna('vs.') + ' ' + schedule.iloc[:, 6]
-    # 3rd column: Team score - Opponent score -- W/L.
-    score = schedule.iloc[:, 9] + ' - ' + schedule.iloc[:, 10] + \
-        ' **' + schedule.iloc[:, 7] + '**'
-    # Build a new Reddit-ready table from those columns.
-    schedule = pd.DataFrame({
-        'G': schedule.iloc[:, 0],
-        'Date & Time (ET)': date,
-        'Opponent': opponent,
-        'Score': score,
-    }).fillna('')
-    return schedule.set_index('G')
+    # Build a Reddit-ready table: Date | Opponent | Result, with start times
+    # shown in the team's local time zone.
+    time_zone, label = TIME_ZONES[team_abbreviation]
+    games = [format_game(game, ZoneInfo(time_zone))
+             for _, game in schedule.iterrows()]
+    schedule = pd.DataFrame(games, index=schedule.iloc[:, 0],
+                            columns=['Date', 'Opponent', f'Result ({label})'])
+    schedule.index.name = 'G'
+    return schedule
+
+
+def format_game(game, time_zone):
+    """Returns the (date, opponent, result) strings for one game.
+
+    :param Series game: A row of the Basketball-Reference schedule.
+
+    :param ZoneInfo time_zone: Time zone to show the start time in.
+
+    Finished games show the result and score, e.g. "**W** 99–96". Upcoming
+    games show the start time in italics instead, e.g. "*7:30 PM*", or
+    "*TBD*" if it hasn't been announced.
+    """
+
+    date, start, home_away, opponent = game.iloc[1], game.iloc[2], \
+        game.iloc[5], game.iloc[6]
+    win_loss, team_score, opponent_score = game.iloc[7], game.iloc[9], \
+        game.iloc[10]
+
+    # Dates look like "Wed, Dec 3, 2026"; start times like "7:30p" (Eastern).
+    day = datetime.strptime(date, '%a, %b %d, %Y')
+    result = '*TBD*'
+    if pd.notna(start):
+        tip_off = datetime.strptime(f'{date} {start}m', '%a, %b %d, %Y %I:%M%p')
+        tip_off = tip_off.replace(tzinfo=EASTERN).astimezone(time_zone)
+        day = tip_off
+        result = f"*{tip_off:%I:%M %p}*".replace('*0', '*')
+    if pd.notna(team_score):
+        result = f'**{win_loss}** {team_score}–{opponent_score}'
+
+    date = f'{day:%a}, {day:%b} {day.day}'
+    opponent = f"{'@' if home_away == '@' else 'vs.'} {opponent}"
+    return date, opponent, result
 
 
 def get_season_tables(url):
@@ -175,29 +218,6 @@ def read_tables(html):
         # read_html raises ValueError("No tables found") for a page with no
         # tables, e.g. a schedule page that exists before games are announced.
         return []
-
-
-def to_ordinal(date):
-    """Returns the ordinal representation of the date.
-
-    :param str date: The date to be converted.
-    
-    E.g. Janurary 1 -> January 1st.
-    """
-    day = int(date[-2:])
-    ones_place = int(date[-1:])
-
-    if 10 < day < 20:
-        return date + 'th'
-    
-    if ones_place == 1:
-        return date + 'st'
-    elif ones_place == 2:
-        return date + 'nd'
-    elif ones_place == 3:
-        return date + 'rd'
-    else:
-        return date + 'th'
 
 
 def get_game_index(schedule):
