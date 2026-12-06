@@ -204,9 +204,14 @@ def fetch(url):
     """
 
     try:
-        return requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+        response = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
     except requests.RequestException as e:
         sys.exit(f"fetch(): couldn't reach '{url}': {e}")
+    # Basketball-Reference pages are UTF-8, but the server doesn't say so,
+    # and requests would then decode them as ISO-8859-1, garbling accented
+    # names (García -> GarcÃ­a).
+    response.encoding = 'utf-8'
+    return response
 
 
 def read_tables(html):
