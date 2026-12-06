@@ -81,8 +81,9 @@ def get_standings(conference):
 
     # Having the seed in parentheses is redundant, just use index.
     # It makes more sense to have seed to the left of the team name anyway.
-    standings['Team'] = [re.sub(r'\([^)]*\)', '',
-                                str(x)) for x in standings['Team']]
+    # Show nicknames only ("Spurs"), so the table fits the sidebar.
+    standings['Team'] = [nickname(re.sub(r'\([^)]*\)', '', str(x)))
+                         for x in standings['Team']]
     standings['GB'] = standings['GB'].fillna('')
     return standings
 
@@ -159,8 +160,25 @@ def format_game(game, time_zone):
         result = f'**{win_loss}** {team_score}–{opponent_score}'
 
     date = f'{day:%a}, {day:%b} {day.day}'
-    opponent = f"{'@' if home_away == '@' else 'vs.'} {opponent}"
+    opponent = f"{'@' if home_away == '@' else 'vs.'} {nickname(opponent)}"
     return date, opponent, result
+
+
+def nickname(team_name):
+    """Returns a team's nickname, e.g. "Portland Trail Blazers" -> "Trail Blazers".
+
+    :param str team_name: Full team name, as Basketball-Reference shows it.
+
+    Keeps Basketball-Reference's "*" (clinched a playoff spot) if present.
+    """
+
+    name = team_name.strip()
+    clinched = '*' if name.endswith('*') else ''
+    name = name.rstrip('*').strip()
+    # The only nickname that's more than one word.
+    if name.endswith('Trail Blazers'):
+        return 'Trail Blazers' + clinched
+    return name.split()[-1] + clinched
 
 
 def get_season_tables(url):
