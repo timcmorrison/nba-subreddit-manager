@@ -1,26 +1,25 @@
 """Basketball-Reference utilities"""
 
+import io
 import re
 import sys
 from datetime import datetime
 
 import pandas as pd
 import requests
-from bs4 import BeautifulSoup
 
+BASE_URL = 'https://www.basketball-reference.com'
+TEAM_URL = BASE_URL + '/teams/{team}/YEAR.html'
+SCHEDULE_URL = BASE_URL + '/teams/{team}/YEAR_games.html'
+STANDINGS_URL = BASE_URL + '/leagues/NBA_YEAR_standings.html'
 
-def get_record(team_abbrevation):
-    """Returns the team's record.
-
-    :param str team_abbreviation: The team abbreviation.
-    """
-
-    url = get_team_url(team_abbrevation)
-    team_html = requests.get(url).text
-    team_info = BeautifulSoup(team_html, 'html.parser').find(id="info")
-    team_record = team_info.find_all("p")[2].text
-    team_record = remove_whitespace(team_record)
-    return team_record
+# Identify the bot to Basketball-Reference, and never wait forever on a
+# request (GitHub Actions would otherwise hang until the job times out).
+HEADERS = {
+    'User-Agent': ('nba-subreddit-manager '
+                   '(+https://github.com/timcmorrison/nba-subreddit-manager)')
+}
+TIMEOUT = 10
 
 
 def get_roster(team_abbreviation):
@@ -29,8 +28,8 @@ def get_roster(team_abbreviation):
     :param str team_abbreviation: The team abbreviation.
     """
 
-    url = get_team_url(team_abbreviation)
-    roster = get_html(url, 0)
+    url = TEAM_URL.format(team=team_abbreviation)
+    roster = get_season_tables(url)[0]
     # Only want number, name, and position (the first 3 columns) so it fits
     # in sidebar.
     roster = roster.iloc[:, :3]
@@ -46,13 +45,13 @@ def get_standings(conference):
     :param str conference: The team conference.
     """
 
-    url = get_standings_url()
     if conference == "east":
-        standings = get_html(url, 0)
+        table_index = 0
     elif conference == "west":
-        standings = get_html(url, 1)
+        table_index = 1
     else:
         sys.exit(f"get_standings(): Unrecognized conference: '{conference}'")
+    standings = get_season_tables(STANDINGS_URL)[table_index]
     # Drop unneeded columns (mostly due to sidebar width).
     standings = standings.drop(['W/L%', 'PS/G', 'PA/G', 'SRS'], axis=1)
     standings.columns = ['Team', 'W', 'L', 'GB']
@@ -73,8 +72,8 @@ def get_schedule(team_abbreviation):
     :param str team_abbreviation: The team abbreviation.
     """
 
-    url = get_schedule_url(team_abbreviation)
-    schedule = get_html(url, 0)
+    url = SCHEDULE_URL.format(team=team_abbreviation)
+    schedule = get_season_tables(url)[0]
     # The schedule DataFrame columns are as follows:
     # [0] Game
     # [1] Date
@@ -118,24 +117,64 @@ def get_schedule(team_abbreviation):
     return schedule.set_index('G')
 
 
-def get_year(url):
-    """Returns the current season year.
-    
-    :param str url: The URL to check.
+def get_season_tables(url):
+    """Returns the HTML tables on the current season's version of a page.
+
+    :param str url: Page URL, with "YEAR" where the season year goes.
+
+    The season year is either next year or this year, e.g. the 2013-2014
+    season is 2014. So try next year first, and use this year only if next
+    year's page doesn't exist yet (404, or no tables on it). Any other
+    failure (timeout, rate limiting, server error) stops the run, so we never
+    silently post last season's data.
+
+    Each page is checked separately because some pages are updated earlier
+    than others. E.g., the 2014 roster is available after the draft, but the
+    2014 schedule might not be available yet.
+
+    Each page is downloaded once and its tables reused, to stay well under
+    Basketball-Reference's rate limit.
     """
 
-    # Season year will either be current year or next year, e.g. the 2013-2014
-    # season should return 2014. So try next year first, and if that page
-    # has issues, use the current year instead.
+    next_year = datetime.today().year + 1
+    for year in (next_year, next_year - 1):
+        page_url = url.replace("YEAR", str(year))
+        response = fetch(page_url)
+        if response.status_code == 404:
+            continue
+        if response.status_code != 200:
+            sys.exit(f"get_season_tables(): '{page_url}' returned HTTP "
+                     f"{response.status_code}")
+        tables = read_tables(response.text)
+        if tables:
+            return tables
+    sys.exit(f"get_season_tables(): no season found for '{url}'")
 
-    # Note: The url for each sidebar table is checked separately because some
-    # pages are updated earlier than others. E.g., the 2014 roster is available
-    # after the draft, but the 2014 schedule might not be available yet.
-    year = datetime.today().year + 1
-    url = url.replace("YEAR", str(year))
-    if page_not_found(url) or table_not_found(url, 0):
-        year = year - 1
-    return year
+
+def fetch(url):
+    """Returns the response for a GET request, exiting on network errors.
+
+    :param str url: Page URL.
+    """
+
+    try:
+        return requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+    except requests.RequestException as e:
+        sys.exit(f"fetch(): couldn't reach '{url}': {e}")
+
+
+def read_tables(html):
+    """Returns the tables in an HTML page as DataFrames ([] if none).
+
+    :param str html: Page HTML.
+    """
+
+    try:
+        return pd.read_html(io.StringIO(html))
+    except ValueError:
+        # read_html raises ValueError("No tables found") for a page with no
+        # tables, e.g. a schedule page that exists before games are announced.
+        return []
 
 
 def to_ordinal(date):
@@ -185,89 +224,3 @@ def get_game_index(schedule):
     if index >= 72:
         return 72
     return index
-
-
-def remove_whitespace(string):
-    """Returns a string with excess whitespace removed.
-    
-    :param str string: The string.
-    
-    Words are still separated by a single space, but leading and trailing
-    whitespace is removed, as are any other spaces, tabs, and newlines.
-    """
-    string = re.sub('\\s+', ' ', string)
-    return string.strip()
-
-
-def get_team_url(team_abbreviation):
-    """Returns the URL to the team's page.
-    
-    param str team_abbreviation: Team abbreviation.
-    """
-
-    url = (
-        f'https://www.basketball-reference.com/teams'
-        f'/{team_abbreviation}/YEAR.html'
-    )
-    year = get_year(url)
-    return url.replace("YEAR", str(year))
-
-
-def get_standings_url():
-    """Returns the URL to the NBA standings page."""
-
-    url = 'https://www.basketball-reference.com/leagues/NBA_YEAR_standings.html'
-    year = get_year(url)
-    return url.replace("YEAR", str(year))
-
-
-def get_schedule_url(team_abbreviation):
-    """Returns the URL to the team's schedule page.
-    
-    param str team_abbreviation: Team abbreviation.
-    """
-
-    url = (
-        f'https://www.basketball-reference.com/teams'
-        f'/{team_abbreviation}/YEAR_games.html'
-    )
-    year = get_year(url)
-    return url.replace("YEAR", str(year))
-
-
-def table_not_found(url, index):
-    """ Returns True if table cannot be found, False if it can.
-
-    :param str url: URL of page to be read.
-
-    :param int index: HTML table index.
-    """
-
-    try:
-        html = pd.read_html(url)[index]
-    except Exception as e:
-        return True
-    return False
-
-
-def get_html(url, index):
-    """ Reads the html from url and makes sure the page can be found.
-
-    :param str url: URL of page to be read.
-
-    :param int index: HTML table index.
-    """
-
-    html = pd.read_html(url)[index]
-    if page_not_found(url):
-        sys.exit(f"get_html(): '{url}' can't be found")
-    return html
-
-
-def page_not_found(url):
-    """Returns True if page returns status code 404, False if not.
-    
-    :param str url: Page URL.
-    """
-
-    return requests.get(url).status_code == 404
