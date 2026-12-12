@@ -155,11 +155,30 @@ def get_schedule(team_abbreviation):
     time_zone, label = TIME_ZONES[team_abbreviation]
     games = [format_game(game, ZoneInfo(time_zone))
              for _, game in schedule.iterrows()]
+    # Mark the next game (the first one without a score) so the sidebar CSS
+    # can highlight it.
+    unplayed = [i for i, score in enumerate(schedule.iloc[:, 9])
+                if pd.isna(score)]
+    if unplayed:
+        games[unplayed[0]] = tuple(mark_next_game(cell)
+                                   for cell in games[unplayed[0]])
     schedule = pd.DataFrame(games,
                             columns=['Date', 'Opponent', f'Result ({label})'])
     # Use the date as the first column (no game number), to leave more room
     # for the other columns in the sidebar.
     return schedule.set_index('Date')
+
+
+def mark_next_game(cell):
+    """Returns a schedule cell marked as the next game: bold and italic.
+
+    :param str cell: Cell text, e.g. "@ Mavericks" or "*7:00 PM*".
+
+    Bold alone is already used for W/L results, so the next game uses bold
+    and italic together, which the sidebar CSS targets on its own.
+    """
+
+    return f"***{cell.strip('*')}***"
 
 
 def format_game(game, time_zone):
