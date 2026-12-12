@@ -93,7 +93,29 @@ def get_standings(conference, team_name):
                                    team_name)
                          for x in standings['Team']]
     standings['GB'] = standings['GB'].fillna('')
+
+    # Bold the rest of the team's row too (seed, W, L, GB), so the whole row
+    # stands out and the sidebar CSS can tint it.
+    is_team = standings['Team'].str.startswith('**')
+    for column in ['W', 'L', 'GB']:
+        standings[column] = [bold(value) if team_row else value
+                             for value, team_row in zip(standings[column],
+                                                        is_team)]
+    standings.index = pd.Index([bold(seed) if team_row else seed
+                                for seed, team_row in zip(standings.index,
+                                                          is_team)],
+                               name='Seed')
     return standings
+
+
+def bold(value):
+    """Returns the value as bold Markdown, or '' if it's empty.
+
+    :param value: A table cell value, e.g. 19 or "1.5".
+    """
+
+    text = str(value)
+    return f'**{text}**' if text else ''
 
 
 def get_schedule(team_abbreviation):
@@ -180,14 +202,14 @@ def highlight(team, team_name):
 
     :param str team_name: The subreddit's team, e.g. "Spurs".
 
-    Basketball-Reference's "*" (clinched a playoff spot) stays outside the
+    Basketball-Reference's "*" (clinched a playoff spot) is kept inside the
     bold, escaped so Markdown doesn't treat it as formatting.
     """
 
     if team.rstrip('*') != team_name:
         return team
     clinched = '\\*' if team.endswith('*') else ''
-    return f'**{team_name}**{clinched}'
+    return f'**{team_name}{clinched}**'
 
 
 def nickname(team_name):
