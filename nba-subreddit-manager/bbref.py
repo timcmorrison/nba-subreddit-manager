@@ -64,10 +64,13 @@ def get_roster(team_abbreviation):
     return roster
 
 
-def get_standings(conference):
+def get_standings(conference, team_name):
     """Returns standings of team's conference.
 
     :param str conference: The team conference.
+
+    :param str team_name: The team's nickname, e.g. "Spurs". Its row is
+        bolded so it stands out.
     """
 
     if conference == "east":
@@ -86,7 +89,8 @@ def get_standings(conference):
     # Having the seed in parentheses is redundant, just use index.
     # It makes more sense to have seed to the left of the team name anyway.
     # Show nicknames only ("Spurs"), so the table fits the sidebar.
-    standings['Team'] = [nickname(re.sub(r'\([^)]*\)', '', str(x)))
+    standings['Team'] = [highlight(nickname(re.sub(r'\([^)]*\)', '', str(x))),
+                                   team_name)
                          for x in standings['Team']]
     standings['GB'] = standings['GB'].fillna('')
     return standings
@@ -167,6 +171,23 @@ def format_game(game, time_zone):
     date = f'{day:%a}, {day:%b} {day.day}'
     opponent = f"{'@' if home_away == '@' else 'vs.'} {nickname(opponent)}"
     return date, opponent, result
+
+
+def highlight(team, team_name):
+    """Returns the team's name in bold if it's the subreddit's team.
+
+    :param str team: Nickname as shown in the standings, e.g. "Spurs*".
+
+    :param str team_name: The subreddit's team, e.g. "Spurs".
+
+    Basketball-Reference's "*" (clinched a playoff spot) stays outside the
+    bold, escaped so Markdown doesn't treat it as formatting.
+    """
+
+    if team.rstrip('*') != team_name:
+        return team
+    clinched = '\\*' if team.endswith('*') else ''
+    return f'**{team_name}**{clinched}'
 
 
 def nickname(team_name):

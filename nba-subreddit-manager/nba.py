@@ -16,7 +16,7 @@ class Team:
         self.abbreviation = get_abbreviation(self.name)
         self.conference = get_conference(self.name)
         self.roster = bbref.get_roster(self.abbreviation)
-        self.standings = bbref.get_standings(self.conference)
+        self.standings = bbref.get_standings(self.conference, self.name)
         self.schedule = bbref.get_schedule(self.abbreviation)
 
 
